@@ -1,0 +1,58 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Если проект загружен как ZIP — распаковываем его автоматически
+      - name: Unzip project if needed
+        run: |
+          if [ -z "$(find . -maxdepth 3 \( -name settings.gradle.kts -o -name settings.gradle \) | head -1)" ]; then
+            Z=$(find . -maxdepth 2 -iname "*.zip" | head -1)
+            if [ -n "$Z" ]; then
+              echo "Распаковываю: $Z"
+              mkdir -p _unzipped
+              unzip -o -q "$Z" -d _unzipped
+            fi
+          fi
+
+      - name: Locate Gradle project
+        id: loc
+        run: |
+          F=$(find . -maxdepth 4 \( -name settings.gradle.kts -o -name settings.gradle \) | head -1)
+          if [ -z "$F" ]; then
+            echo "::error::Проект не найден. Загрузите в репозиторий HIDE-android-project.zip (или файлы проекта)."
+            exit 1
+          fi
+          echo "dir=$(dirname "$F")" >> "$GITHUB_OUTPUT"
+          echo "Проект Gradle: $(dirname "$F")"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Unit tests
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: gradle testDebugUnitTest
+
+      - name: Build debug APK
+        working-directory: ${{ steps.loc.outputs.dir }}
+        run: gradle assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HIDE-debug-apk
+          path: ${{ steps.loc.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk
